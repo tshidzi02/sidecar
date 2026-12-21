@@ -43,3 +43,6 @@ scripts/deploy-logs/
 scripts/github-results.csv
 .DS_Store
 Thumbs.db
+
+# added by publish-to-github
+MyWholeProject*.txt
