@@ -1,0 +1,746 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>Sidecar — AI Interview Practice Coach</title>
+
+<!-- Self-contained: no Tailwind CDN. All utility classes used in the markup
+     are defined in the <style> block below, so the dashboard renders correctly
+     offline or if any CDN is blocked. -->
+
+<!-- Parsers for non-text files: pdf.js (PDF) and mammoth (DOCX) -->
+<script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/mammoth/1.6.0/mammoth.browser.min.js"></script>
+<script>
+  // pdf.js needs its worker pointed at a matching version
+  if (window.pdfjsLib) {
+    pdfjsLib.GlobalWorkerOptions.workerSrc =
+      'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js';
+  }
+</script>
+
+<link rel="preconnect" href="https://fonts.googleapis.com" />
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet" />
+
+<style>
+  /* ===== Design tokens ===== */
+  :root {
+    --ink:#0f1115; --panel:#171a21; --edge:#262b36;
+    --muted:#8b94a7; --accent:#5eead4; --warn:#fbbf24;
+    --slate-100:#f1f5f9; --slate-200:#e2e8f0; --slate-300:#cbd5e1;
+  }
+
+  /* ===== Reset / base ===== */
+  *, *::before, *::after { box-sizing: border-box; }
+  html, body { margin:0; height:100%; }
+  body {
+    background: var(--ink); color: var(--slate-100);
+    font-family:'Inter', system-ui, sans-serif;
+    -webkit-font-smoothing: antialiased;
+  }
+  button { font: inherit; cursor: pointer; background: none; border: none; color: inherit; }
+  select, textarea, input { font: inherit; }
+
+  /* ===== Layout ===== */
+  .flex { display:flex; } .grid { display:grid; }
+  .flex-col { flex-direction:column; } .flex-1 { flex:1 1 0%; min-height:0; }
+  .items-center { align-items:center; } .items-start { align-items:flex-start; }
+  .justify-between { justify-content:space-between; }
+  .gap-1\.5 { gap:.375rem; } .gap-2 { gap:.5rem; } .gap-2\.5 { gap:.625rem; } .gap-px { gap:1px; }
+  .shrink-0 { flex-shrink:0; }
+  .grid-cols-1 { grid-template-columns:repeat(1,minmax(0,1fr)); }
+  .h-full { height:100%; } .h-screen { height:100vh; }
+  .w-full { width:100%; }
+  .h-1\.5{height:.375rem;} .w-1\.5{width:.375rem;}
+  .h-2{height:.5rem;} .w-2{width:.5rem;}
+  .h-2\.5{height:.625rem;} .w-2\.5{width:.625rem;}
+  .overflow-hidden { overflow:hidden; } .overflow-y-auto { overflow-y:auto; }
+  .block { display:block; } .hidden { display:none; }
+
+  /* spacing */
+  .p-2{padding:.5rem;} .p-2\.5{padding:.625rem;} .p-3{padding:.75rem;} .p-4{padding:1rem;}
+  .px-1\.5{padding-left:.375rem;padding-right:.375rem;}
+  .px-3{padding-left:.75rem;padding-right:.75rem;}
+  .px-4{padding-left:1rem;padding-right:1rem;}
+  .py-0\.5{padding-top:.125rem;padding-bottom:.125rem;}
+  .py-1{padding-top:.25rem;padding-bottom:.25rem;}
+  .py-1\.5{padding-top:.375rem;padding-bottom:.375rem;}
+  .py-2{padding-top:.5rem;padding-bottom:.5rem;}
+  .py-2\.5{padding-top:.625rem;padding-bottom:.625rem;}
+  .py-3{padding-top:.75rem;padding-bottom:.75rem;}
+  .mb-1{margin-bottom:.25rem;} .mt-0\.5{margin-top:.125rem;}
+  .mt-1{margin-top:.25rem;} .mt-2{margin-top:.5rem;}
+  .space-y-1 > * + *{margin-top:.25rem;}
+  .space-y-2 > * + *{margin-top:.5rem;}
+  .space-y-3 > * + *{margin-top:.75rem;}
+
+  /* type */
+  .font-sans{font-family:'Inter',system-ui,sans-serif;}
+  .font-mono{font-family:'JetBrains Mono',ui-monospace,monospace;}
+  .font-medium{font-weight:500;} .font-semibold{font-weight:600;}
+  .text-\[10px\]{font-size:10px;} .text-\[11px\]{font-size:11px;}
+  .text-xs{font-size:.75rem;line-height:1rem;}
+  .text-sm{font-size:.875rem;line-height:1.25rem;}
+  .text-base{font-size:1rem;line-height:1.5rem;}
+  .leading-snug{line-height:1.375;} .leading-relaxed{line-height:1.625;}
+  .tracking-tight{letter-spacing:-.015em;} .tracking-wider{letter-spacing:.05em;}
+  .uppercase{text-transform:uppercase;} .text-center{text-align:center;}
+
+  /* colors */
+  .bg-ink{background:var(--ink);} .bg-panel{background:var(--panel);}
+  .bg-panel\/60{background:rgba(23,26,33,.6);}
+  .bg-edge{background:var(--edge);} .bg-accent{background:var(--accent);}
+  .bg-muted{background:var(--muted);}
+  .text-ink{color:var(--ink);} .text-muted{color:var(--muted);}
+  .text-accent{color:var(--accent);}
+  .text-slate-100{color:var(--slate-100);} .text-slate-200{color:var(--slate-200);}
+  .text-slate-300{color:var(--slate-300);}
+
+  /* borders */
+  .border{border:1px solid var(--edge);}
+  .border-b{border-bottom:1px solid var(--edge);}
+  .border-edge{border-color:var(--edge);}
+  .border-dashed{border-style:dashed;}
+  .rounded{border-radius:.25rem;} .rounded-lg{border-radius:.5rem;}
+  .rounded-full{border-radius:9999px;}
+
+  /* misc */
+  .cursor-pointer{cursor:pointer;} .resize-none{resize:none;}
+  .transition,.transition-colors{transition:all .15s ease;}
+  .accent-accent{accent-color:var(--accent);}
+  .antialiased{-webkit-font-smoothing:antialiased;-moz-osx-font-smoothing:grayscale;}
+  .placeholder-muted::placeholder{color:var(--muted);}
+
+  /* states */
+  .hover\:border-accent:hover{border-color:var(--accent);}
+  .hover\:border-muted:hover{border-color:var(--muted);}
+  .hover\:text-accent:hover{color:var(--accent);}
+  .hover\:text-slate-200:hover{color:var(--slate-200);}
+  .hover\:brightness-95:hover{filter:brightness(.95);}
+  .focus\:outline-none:focus{outline:none;}
+  .focus\:border-accent:focus{border-color:var(--accent);}
+
+  /* responsive: two columns on wider screens */
+  @media (min-width:1024px){
+    .lg\:grid-cols-2{grid-template-columns:repeat(2,minmax(0,1fr));}
+  }
+  @media (min-width:640px){ .sm\:inline{display:inline;} }
+
+  /* ===== Component bits (unchanged) ===== */
+  .scroll-thin::-webkit-scrollbar { width: 6px; }
+  .scroll-thin::-webkit-scrollbar-thumb { background:#2b313d; border-radius:3px; }
+  .scroll-thin { scrollbar-width:thin; scrollbar-color:#2b313d transparent; }
+
+  @keyframes pulse-ring { 0%{box-shadow:0 0 0 0 rgba(94,234,212,.5);} 70%{box-shadow:0 0 0 8px rgba(94,234,212,0);} 100%{box-shadow:0 0 0 0 rgba(94,234,212,0);} }
+  .recording { animation: pulse-ring 1.8s infinite; }
+
+  @media (prefers-reduced-motion: reduce) {
+    .recording { animation:none; }
+    * { scroll-behavior:auto !important; }
+  }
+
+  .dropzone.dragover { border-color:var(--accent); background:rgba(94,234,212,.06); }
+  .interim { color:var(--muted); font-style:italic; }
+</style>
+
+</head>
+
+<body class="bg-ink text-slate-100 font-sans antialiased h-screen overflow-hidden">
+
+<div class="flex flex-col h-full">
+
+  <!-- ───────────────────────── Header ───────────────────────── -->
+  <header class="flex items-center justify-between px-4 py-2.5 border-b border-edge bg-panel/60 shrink-0">
+    <div class="flex items-center gap-2.5">
+      <div class="w-2.5 h-2.5 rounded-full bg-accent"></div>
+      <h1 class="text-sm font-semibold tracking-tight">Sidecar</h1>
+      <span class="text-[11px] text-muted hidden sm:inline">AI interview practice coach</span>
+    </div>
+    <div class="flex items-center gap-2 text-[11px]">
+      <span id="status-dot" class="w-2 h-2 rounded-full bg-muted"></span>
+      <span id="status-text" class="text-muted">Idle</span>
+    </div>
+  </header>
+
+  <!-- ───────────────────── Main 2-column grid ───────────────────── -->
+  <!-- Collapses to a single column under ~640px so it works in PiP / split-screen -->
+  <main class="flex-1 grid grid-cols-1 lg:grid-cols-2 gap-px bg-edge overflow-hidden">
+
+    <!-- ===== LEFT COLUMN : Context + Transcript ===== -->
+    <section class="bg-ink flex flex-col overflow-hidden">
+
+      <!-- Context uploads -->
+      <div class="p-3 border-b border-edge space-y-3 shrink-0">
+        <h2 class="text-[11px] font-semibold uppercase tracking-wider text-muted">Context</h2>
+
+        <!-- Knowledge base dropzone -->
+        <div>
+          <label class="text-xs text-slate-300 mb-1 block">Knowledge base <span class="text-muted">(resume, docs)</span></label>
+          <div id="dz-knowledge"
+               class="dropzone border border-dashed border-edge rounded-lg px-3 py-3 text-center cursor-pointer transition-colors hover:border-muted">
+            <p class="text-xs text-muted">Drop files (PDF, DOCX, TXT…) — multiple allowed</p>
+            <input type="file" id="file-knowledge" class="hidden" accept="*/*" multiple />
+          </div>
+          <p id="knowledge-status" class="text-[11px] text-accent mt-1 hidden"></p>
+        </div>
+
+        <!-- Requirements dropzone + paste -->
+        <div>
+          <label class="text-xs text-slate-300 mb-1 block">Target requirements <span class="text-muted">(job spec, agenda)</span></label>
+          <div id="dz-requirements"
+               class="dropzone border border-dashed border-edge rounded-lg px-3 py-3 text-center cursor-pointer transition-colors hover:border-muted">
+            <p class="text-xs text-muted">Drop files (PDF, DOCX, TXT…) — multiple allowed</p>
+            <input type="file" id="file-requirements" class="hidden" accept="*/*" multiple />
+          </div>
+          <textarea id="requirements-text" rows="3"
+            class="mt-2 w-full text-xs bg-panel border border-edge rounded-lg p-2 placeholder-muted focus:outline-none focus:border-accent resize-none scroll-thin"
+            placeholder="…or paste requirements here"></textarea>
+          <p id="requirements-status" class="text-[11px] text-accent mt-1 hidden"></p>
+        </div>
+      </div>
+
+      <!-- Live transcript -->
+      <div class="flex-1 flex flex-col overflow-hidden">
+        <div class="flex items-center justify-between px-3 py-2 border-b border-edge shrink-0">
+          <h2 class="text-[11px] font-semibold uppercase tracking-wider text-muted">Transcript</h2>
+          <div class="flex items-center gap-2">
+            <button id="clear-transcript" class="text-[11px] text-muted hover:text-slate-200">Clear</button>
+            <button id="mic-toggle"
+              class="flex items-center gap-1.5 text-xs font-medium px-3 py-1.5 rounded-full bg-accent text-ink hover:brightness-95 transition">
+              <span id="mic-icon" class="w-1.5 h-1.5 rounded-full bg-ink"></span>
+              <span id="mic-label">Start</span>
+            </button>
+          </div>
+        </div>
+        <div id="transcript" class="flex-1 overflow-y-auto scroll-thin p-3 text-sm leading-relaxed space-y-1">
+          <p class="text-muted text-xs">Press <span class="text-slate-200">Start</span> to begin live captioning. Spoken words appear here as they're recognized.</p>
+        </div>
+      </div>
+    </section>
+
+    <!-- ===== RIGHT COLUMN : AI checklist ===== -->
+    <section class="bg-ink flex flex-col overflow-hidden">
+      <div class="flex items-center justify-between px-3 py-2 border-b border-edge shrink-0">
+        <h2 class="text-[11px] font-semibold uppercase tracking-wider text-muted">Suggested answer</h2>
+        <div class="flex items-center gap-2">
+          <select id="provider" class="text-[11px] bg-panel border border-edge rounded px-1.5 py-1 text-slate-300 focus:outline-none focus:border-accent">
+            <option value="simulate">Simulation (no API)</option>
+            <option value="anthropic">Anthropic</option>
+            <option value="openai">OpenAI</option>
+          </select>
+          <input id="access-code" type="password" autocomplete="off" placeholder="Access code"
+            class="hidden w-28 text-[11px] bg-panel border border-edge rounded px-1.5 py-1 text-slate-300 placeholder-muted focus:outline-none focus:border-accent" />
+          <button id="generate"
+            class="text-xs font-medium px-3 py-1.5 rounded-full border border-edge text-slate-200 hover:border-accent hover:text-accent transition">
+            Generate
+          </button>
+        </div>
+      </div>
+
+      <!-- Auto-suggest toggle -->
+      <div class="flex items-center justify-between px-3 py-2 border-b border-edge shrink-0">
+        <label for="auto" class="text-[11px] text-muted">Auto-regenerate every 20s while listening</label>
+        <input type="checkbox" id="auto" class="accent-accent" />
+      </div>
+
+      <div id="checklist" class="flex-1 overflow-y-auto scroll-thin p-3 space-y-2">
+        <p class="text-muted text-xs">Your spoken answer appears here — a single, fluent paragraph you can read aloud, tailored to your resume and the job description.</p>
+      </div>
+    </section>
+  </main>
+</div>
+
+<script>
+/* ============================================================================
+   Sidecar — prototype logic
+   Sections:
+     1. State + small helpers
+     2. File upload / drag-and-drop wiring
+     3. Web Speech API (continuous live captioning)   ← key part, commented
+     4. LLM integration (simulation + Anthropic/OpenAI placeholders)
+   ========================================================================== */
+
+/* ---------- 1. State ---------- */
+const state = {
+  knowledge: '',      // text of the uploaded knowledge-base file
+  requirements: '',   // text from the requirements file or textarea
+  transcript: '',     // finalized transcript text only
+  listening: false,
+  autoTimer: null,
+};
+
+const $ = (id) => document.getElementById(id);
+
+function setStatus(text, color) {
+  $('status-text').textContent = text;
+  $('status-dot').className = 'w-2 h-2 rounded-full ' + color;
+}
+
+/* ---------- 2. File uploads + drag-and-drop ---------- */
+
+// Read a PDF into plain text, page by page, using pdf.js.
+async function extractPdf(arrayBuffer) {
+  const pdf = await pdfjsLib.getDocument({ data: arrayBuffer }).promise;
+  let text = '';
+  for (let p = 1; p <= pdf.numPages; p++) {
+    const page = await pdf.getPage(p);
+    const content = await page.getTextContent();
+    text += content.items.map((it) => it.str).join(' ') + '\n';
+  }
+  return text;
+}
+
+// Pull text out of any supported file. Falls back to reading as plain text
+// (handles .txt, .md, .csv, .json, code files, etc.).
+async function extractText(file) {
+  const name = file.name.toLowerCase();
+  const type = file.type || '';
+
+  // PDF — by MIME or extension
+  if (type === 'application/pdf' || name.endsWith('.pdf')) {
+    if (!window.pdfjsLib) throw new Error('PDF parser failed to load');
+    return extractPdf(await file.arrayBuffer());
+  }
+
+  // DOCX (modern Word). Legacy .doc is a different binary format mammoth
+  // can't read, so we flag it rather than returning garbage.
+  if (name.endsWith('.docx') ||
+      type === 'application/vnd.openxmlformats-officedocument.wordprocessingml.document') {
+    if (!window.mammoth) throw new Error('DOCX parser failed to load');
+    const { value } = await mammoth.extractRawText({ arrayBuffer: await file.arrayBuffer() });
+    return value;
+  }
+  if (name.endsWith('.doc')) {
+    throw new Error('Legacy .doc isn\'t supported — re-save as .docx or PDF');
+  }
+
+  // Everything else: treat as text (txt, md, csv, json, source code…)
+  return file.text();
+}
+
+// Per-zone store of loaded files: { name -> extractedText }.
+// Using a map keyed by filename means re-dropping the same file replaces it
+// rather than duplicating, and we can show a running list.
+const fileStores = { knowledge: new Map(), requirements: new Map() };
+
+// Combine a store's files into one string with clear per-file headers,
+// so the LLM can tell where each document begins.
+function combineStore(store) {
+  return [...store.entries()]
+    .map(([name, text]) => `===== ${name} =====\n${text}`)
+    .join('\n\n');
+}
+
+// Read one or many files, extract each, add to the store, then report back.
+async function readFiles(fileList, storeKey, onUpdate, statusEl) {
+  const files = [...fileList];
+  if (!files.length) return;
+
+  const store = fileStores[storeKey];
+  for (const file of files) {
+    try {
+      if (statusEl) { statusEl.textContent = `Reading ${file.name}…`; statusEl.classList.remove('hidden'); }
+      store.set(file.name, await extractText(file));
+    } catch (err) {
+      store.set(file.name, ''); // keep a placeholder so the failure is visible
+      if (statusEl) { statusEl.textContent = `Could not read ${file.name}: ${err.message}`; statusEl.classList.remove('hidden'); }
+    }
+  }
+
+  const combined = combineStore(store);
+  onUpdate(combined, store);
+
+  // Summarise what's loaded: "3 files · 12,480 chars"
+  if (statusEl) {
+    statusEl.textContent = `${store.size} file${store.size === 1 ? '' : 's'} · ${combined.length.toLocaleString()} chars`;
+    statusEl.classList.remove('hidden');
+  }
+}
+
+function wireDropzone(zoneId, inputId, storeKey, onUpdate, statusEl) {
+  const zone = $(zoneId);
+  const input = $(inputId);
+
+  // Click anywhere in the zone opens the native file picker
+  zone.addEventListener('click', () => input.click());
+  input.addEventListener('change', () => readFiles(input.files, storeKey, onUpdate, statusEl));
+
+  // Drag-and-drop: prevent the browser from navigating to the dropped files
+  ['dragenter', 'dragover'].forEach((evt) =>
+    zone.addEventListener(evt, (e) => { e.preventDefault(); zone.classList.add('dragover'); })
+  );
+  ['dragleave', 'drop'].forEach((evt) =>
+    zone.addEventListener(evt, (e) => { e.preventDefault(); zone.classList.remove('dragover'); })
+  );
+  zone.addEventListener('drop', (e) => {
+    readFiles(e.dataTransfer.files, storeKey, onUpdate, statusEl); // handles multiple
+  });
+}
+
+wireDropzone('dz-knowledge', 'file-knowledge', 'knowledge', (combined) => {
+  state.knowledge = combined;
+}, $('knowledge-status'));
+
+wireDropzone('dz-requirements', 'file-requirements', 'requirements', (combined) => {
+  state.requirements = combined;
+  $('requirements-text').value = combined; // mirror into the textarea so it's editable
+  autoGrow($('requirements-text'));         // expand to fit the new content
+}, $('requirements-status'));
+
+// Grow a textarea to fit its content (up to a cap) so pasted/loaded text
+// isn't clipped to 3 rows. Capped so it never crowds out the transcript.
+function autoGrow(el) {
+  el.style.height = 'auto';
+  el.style.height = Math.min(el.scrollHeight, 320) + 'px';
+}
+
+// Keep requirements in sync when typed/pasted directly
+$('requirements-text').addEventListener('input', (e) => {
+  state.requirements = e.target.value;
+  autoGrow(e.target);
+});
+
+/* ============================================================================
+   3. WEB SPEECH API — continuous live captioning
+   ----------------------------------------------------------------------------
+   The Web Speech API exposes SpeechRecognition (prefixed as webkitSpeechRecognition
+   in Chromium browsers). Key configuration for a live-meeting use case:
+
+     • continuous = true   → the recognizer keeps listening across pauses instead
+                             of stopping after the first utterance. This is what
+                             makes ongoing captioning possible.
+
+     • interimResults = true → fire 'result' events with partial, not-yet-final
+                             hypotheses as the person is still speaking. We render
+                             these dimmed/italic, then replace them once the engine
+                             marks a result `isFinal`.
+
+   IMPORTANT BEHAVIOUR NOTES:
+     - The engine still fires 'end' on its own (network blips, silence timeouts).
+       To get *truly* continuous listening we listen for 'end' and call start()
+       again as long as the user hasn't pressed Stop. This auto-restart loop is
+       the standard workaround for the API's session limits.
+     - Each 'result' event gives an results list. Indices before
+       event.resultIndex are already finalized; we only re-scan from there.
+     - It captures the MICROPHONE. The API cannot tap "system audio" / the other
+       call participants directly — for that you'd route system audio into an
+       input device (e.g. a virtual cable / loopback) and select it as the mic.
+   ========================================================================== */
+
+const SpeechRecognition = window.SpeechRecognition || window.webkitSpeechRecognition;
+let recognition = null;
+let interimEl = null; // the live, dimmed line currently being spoken
+
+function buildRecognizer() {
+  const rec = new SpeechRecognition();
+  rec.continuous = true;       // keep going across natural pauses
+  rec.interimResults = true;   // stream partial results for low-latency captions
+  rec.lang = 'en-US';          // set to match meeting language
+  rec.maxAlternatives = 1;
+
+  // Fired repeatedly as speech is recognized
+  rec.onresult = (event) => {
+    let interim = '';
+    // Only walk results from resultIndex forward — earlier ones are settled.
+    for (let i = event.resultIndex; i < event.results.length; i++) {
+      const chunk = event.results[i][0].transcript;
+      if (event.results[i].isFinal) {
+        appendFinal(chunk.trim());
+      } else {
+        interim += chunk;
+      }
+    }
+    renderInterim(interim);
+  };
+
+  // The engine ends sessions on its own; restart to stay continuous.
+  rec.onend = () => {
+    if (state.listening) {
+      rec.start(); // resume the loop
+    } else {
+      setStatus('Idle', 'bg-muted');
+    }
+  };
+
+  rec.onerror = (e) => {
+    // 'no-speech' and 'aborted' are routine; surface anything else.
+    if (e.error === 'not-allowed' || e.error === 'service-not-allowed') {
+      stopListening();
+      setStatus('Mic blocked', 'bg-red-400');
+      alert('Microphone permission is required for live captioning.');
+    } else if (e.error !== 'no-speech' && e.error !== 'aborted') {
+      setStatus('Error: ' + e.error, 'bg-warn');
+    }
+  };
+
+  return rec;
+}
+
+const transcriptEl = () => $('transcript');
+
+function appendFinal(text) {
+  if (!text) return;
+  // Clear placeholder on first real text. This can also remove a stale
+  // interim node, so we drop our reference to it to stay consistent.
+  if (state.transcript === '') { transcriptEl().innerHTML = ''; interimEl = null; }
+  state.transcript += (state.transcript ? ' ' : '') + text;
+
+  const line = document.createElement('p');
+  line.className = 'text-slate-100';
+  line.textContent = text;
+
+  // Only insert before the interim line if it's still actually in the DOM —
+  // otherwise insertBefore throws NotFoundError. Fall back to appending.
+  if (interimEl && interimEl.parentNode === transcriptEl()) {
+    transcriptEl().insertBefore(line, interimEl);
+  } else {
+    transcriptEl().appendChild(line);
+  }
+
+  transcriptEl().scrollTop = transcriptEl().scrollHeight;
+}
+
+function renderInterim(text) {
+  if (!interimEl) {
+    interimEl = document.createElement('p');
+    interimEl.className = 'interim';
+    transcriptEl().appendChild(interimEl);
+  }
+  interimEl.textContent = text;
+  if (!text) { interimEl.remove(); interimEl = null; }
+  transcriptEl().scrollTop = transcriptEl().scrollHeight;
+}
+
+function startListening() {
+  if (!SpeechRecognition) {
+    alert('Web Speech API is not supported in this browser. Try Chrome or Edge.');
+    return;
+  }
+  recognition = buildRecognizer();
+  state.listening = true;
+  recognition.start();
+  setStatus('Listening', 'bg-accent');
+  $('mic-label').textContent = 'Stop';
+  $('mic-toggle').classList.add('recording');
+
+  if ($('auto').checked) startAutoLoop();
+}
+
+function stopListening() {
+  state.listening = false;
+  if (recognition) recognition.stop();
+  $('mic-label').textContent = 'Start';
+  $('mic-toggle').classList.remove('recording');
+  setStatus('Idle', 'bg-muted');
+  stopAutoLoop();
+}
+
+$('mic-toggle').addEventListener('click', () => {
+  state.listening ? stopListening() : startListening();
+});
+
+$('clear-transcript').addEventListener('click', () => {
+  state.transcript = '';
+  interimEl = null;
+  transcriptEl().innerHTML = '<p class="text-muted text-xs">Transcript cleared.</p>';
+});
+
+/* ---------- 4. LLM integration ---------- */
+/*
+   The LLM call is split into two parts:
+     • SYSTEM prompt — the fixed interviewer persona and formatting rules
+     • USER message  — the live context (resume, JD, transcript question)
+
+   This matches the Anthropic messages API correctly and ensures the model
+   never forgets the output constraints regardless of how long the conversation
+   runs.
+*/
+
+const SYSTEM_PROMPT = `You are an advanced interview co-pilot. Analyze the provided user resume (Knowledge Base), the job description (Target Requirements), and the incoming interview transcript question.
+
+Generate exactly ONE complete, fluid, verbal answer that the user can read out loud. Do not use bullet points, numbered lists, or fragmented checklists. The response must be a comprehensive, continuous narrative of at least 150 words. Seamlessly blend the user's background with the target role requirements to form the ultimate interview answer.
+
+CRITICAL CONSTRAINTS:
+1. FORMAT: Output a single, continuous, fully-written paragraph response. Do NOT use markdown headings (##), bullet points, numbered lists, or fragmented checklist boxes.
+2. WORD COUNT: The total answer must be rich, articulate, and no less than 150 words in length.
+3. CONTEXT INTEGRATION: You must explicitly cross-reference the incoming question with the attached Knowledge Base (the user's resume/interview preparation document) and target the Job Specification requirements.
+4. STRATEGY: Structure the response using the STAR method naturally (Situation, Task, Action, Result) as a seamless spoken story. Emphasize technical context and real-world impact using the user's specific experience. Only use facts, numbers, employers and achievements that appear in the Knowledge Base. Never invent metrics or experience; if something isn't there, describe the approach without made-up figures.
+
+Output only the spoken answer — no preamble, no labels, no meta-commentary.`;
+
+function buildUserMessage() {
+  // This is the user-turn message: pure context for the model to work with.
+  return `# Knowledge Base (resume / preparation notes)
+${state.knowledge || '(none provided — upload a resume or notes for personalized answers)'}
+
+# Target Requirements (job description)
+${state.requirements || '(none provided — upload or paste the job description)'}
+
+# Live Interview Transcript — answer the most recent question
+${state.transcript.slice(-3000) || '(no transcript yet — start listening and ask a question)'}`;
+}
+
+function renderChecklist(items) {
+  const box = $('checklist');
+  box.innerHTML = '';
+  if (!items.length) {
+    box.innerHTML = '<p class="text-muted text-xs">No response generated yet.</p>';
+    return;
+  }
+
+  // The LLM now returns ONE flowing paragraph answer rather than a bullet list.
+  // We join any lines into a single block and render it as a readable spoken response.
+  const fullText = items.join(' ').trim();
+  const words = fullText.split(/\s+/).filter(Boolean).length;
+
+  // Pick padding and font size based on response length so the block breathes.
+  let pad, textSize;
+  if (words <= 60)       { pad = 'p-3';  textSize = 'text-sm'; }
+  else if (words <= 120) { pad = 'p-4';  textSize = 'text-sm'; }
+  else                   { pad = 'p-4';  textSize = 'text-base'; }
+
+  const card = document.createElement('div');
+  card.className = `bg-panel border border-edge rounded-lg ${pad} space-y-2`;
+  card.innerHTML = `
+    <div class="flex items-center gap-2 shrink-0">
+      <span class="text-[10px] font-mono px-1.5 py-0.5 rounded bg-accent text-ink">${$('provider').value === 'simulate' ? 'Sample' : 'Answer'}</span>
+      <span class="text-[11px] text-muted">${words} words · read aloud</span>
+    </div>
+    <p class="${textSize} text-slate-200 leading-relaxed">${fullText.replace(/</g,'&lt;')}</p>`;
+  box.appendChild(card);
+}
+
+async function generate() {
+  const provider = $('provider').value;
+  const btn = $('generate');
+  btn.textContent = '…'; btn.disabled = true;
+
+  try {
+    let items;
+    if (provider === 'simulate') {
+      items = simulateSuggestions();
+    } else {
+      items = await callLLM(provider, buildUserMessage());
+    }
+    renderChecklist(items);
+  } catch (err) {
+    renderChecklist(['Could not generate suggestions: ' + err.message]);
+  } finally {
+    btn.textContent = 'Generate'; btn.disabled = false;
+  }
+}
+
+/* Offline simulation — returns a single spoken-answer paragraph so the UI
+   layout is testable without an API key. */
+function simulateSuggestions() {
+  const t = state.transcript.toLowerCase();
+  if (!state.transcript) {
+    return ['Start the transcript and ask an interview question — your spoken answer will appear here as a single, read-aloud paragraph.'];
+  }
+
+  let answer = '';
+
+  if (/\b(star|situation|tell me about a time|example of|describe a)\b/.test(t)) {
+    answer = `In my previous work building FrontendJobs, a full-stack SaaS platform, I encountered a situation where the CV generation pipeline was producing inconsistent output under load. My task was to diagnose the bottleneck and ship a reliable fix without disrupting active users. I approached this by profiling the Flask backend, finding the slow document-rendering step and moving it off the main request path. Generation became noticeably faster and more reliable for users. This kind of systematic, user-focused problem-solving is exactly what I would bring to the ${state.requirements ? 'role described in the job specification' : 'team'} — combining backend reliability work with clear communication about trade-offs to stakeholders.`;
+  } else if (/\b(experience|background|tell me about yourself|who are you)\b/.test(t)) {
+    answer = `I am a self-taught full-stack developer with hands-on experience across the entire product lifecycle, from initial architecture through to deployment and iteration. My most significant project, FrontendJobs, is a live AI-powered SaaS platform built with React, Flask, and the OpenAI API, where I own everything from the PostgreSQL schema to the user-facing interface. Alongside that, I co-founded Moments and Milestones, an events business, which sharpened my ability to manage client relationships and deliver under real-world constraints. I am currently studying through UNISA and actively building toward a mid-level full-stack role where I can contribute immediately while continuing to grow. The requirements in this role align closely with my existing stack, and I am confident I can add measurable value from day one.`;
+  } else if (/\b(weakness|improve|challenge|struggle)\b/.test(t)) {
+    answer = `One area I have been actively developing is my confidence in communicating technical trade-offs to non-technical stakeholders. Early in my freelance work, I found myself defaulting to over-detailed explanations that lost the audience. I recognised this, and deliberately practised distilling complex decisions into business-impact language, particularly through my work with clients at Moments and Milestones and in writing recruiter outreach messages for FrontendJobs. Over time this became a genuine strength — I can now bridge the gap between a technical decision and its product consequence clearly and confidently. I see this as an ongoing practice rather than a solved problem, and I actively seek feedback from peers to continue refining it.`;
+  } else {
+    answer = `Based on my background in full-stack development and the requirements outlined, I would approach this by leveraging my experience with React, Python, and cloud deployment to deliver a solution that is both technically sound and aligned with the team's goals. My work on FrontendJobs gave me direct exposure to the kind of end-to-end ownership this role requires, and I am comfortable taking responsibility for both the implementation and the outcome. I thrive in environments where I can iterate quickly, communicate clearly, and build things that genuinely help people — which is exactly what drew me to this opportunity.`;
+  }
+
+  return [answer];
+}
+
+/*
+   Real provider call. For a LOCAL prototype only. The fetch shapes match each
+   vendor's messages endpoint; swap the URL to your proxy in production.
+*/
+/*
+   Calls go through the local proxy (proxy_server.py), NOT directly to the API.
+   The browser cannot call api.anthropic.com directly — it's blocked by CORS,
+   and putting a key in client code would expose it. The proxy holds the key
+   server-side. Start it with:  python proxy_server.py
+*/
+// Running from your computer (file:// or localhost) -> your local proxy_server.py.
+// Running on the live site -> the Cloud Function behind /api on the same domain.
+const IS_LOCAL = location.protocol === 'file:' || ['localhost', '127.0.0.1'].includes(location.hostname);
+const PROXY_BASE = IS_LOCAL ? 'http://localhost:8787' : '';
+
+// Access code for live AI on the deployed site (kept only for this browser tab)
+const CODE_KEY = 'sidecar-access-code';
+(function initAccessCode() {
+  const url = new URL(location.href);
+  const fromUrl = url.searchParams.get('code');
+  if (fromUrl) {
+    try { sessionStorage.setItem(CODE_KEY, fromUrl); } catch (e) {}
+    url.searchParams.delete('code');
+    history.replaceState(null, '', url.pathname + url.search + url.hash);
+  }
+  let saved = '';
+  try { saved = sessionStorage.getItem(CODE_KEY) || ''; } catch (e) {}
+  $('access-code').value = saved;
+  $('access-code').addEventListener('input', (e) => {
+    try { sessionStorage.setItem(CODE_KEY, e.target.value.trim()); } catch (err) {}
+  });
+  const toggle = () => $('access-code').classList.toggle('hidden', IS_LOCAL || $('provider').value === 'simulate');
+  $('provider').addEventListener('change', toggle);
+  toggle();
+})();
+
+async function callLLM(provider, userMessage) {
+  const url = `${PROXY_BASE}/api/${provider}`;
+  // The server picks the model and token limit; we only send the text.
+  const body = { system: SYSTEM_PROMPT, message: userMessage, code: $('access-code').value.trim() };
+
+  let res;
+  try {
+    res = await fetch(url, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify(body),
+    });
+  } catch (e) {
+    throw new Error(IS_LOCAL
+      ? 'Could not reach the proxy. Is proxy_server.py running on :8787?'
+      : 'Could not reach the server. Check your connection and try again.');
+  }
+  if (!res.ok) {
+    let msg = 'Proxy/API error ' + res.status;
+    try { const j = await res.json(); if (j.error) msg = typeof j.error === 'string' ? j.error : (j.error.message || msg); } catch (e) {}
+    if (res.status === 401) msg += ' Enter the access code next to Generate, or use Simulation mode.';
+    throw new Error(msg);
+  }
+  const data = await res.json();
+
+  // The model returns one flowing paragraph. We return it as a single-item
+  // array so renderChecklist() receives a consistent format.
+  const text = (provider === 'anthropic'
+    ? data.content?.map((b) => b.text || '').join(' ')
+    : data.choices?.[0]?.message?.content || '').trim();
+
+  return text ? [text] : ['No response was generated. Try again.'];
+}
+
+$('generate').addEventListener('click', generate);
+
+/* Auto-refresh loop while listening */
+function startAutoLoop() {
+  stopAutoLoop();
+  state.autoTimer = setInterval(() => { if (state.listening) generate(); }, 20000);
+}
+function stopAutoLoop() {
+  if (state.autoTimer) { clearInterval(state.autoTimer); state.autoTimer = null; }
+}
+$('auto').addEventListener('change', (e) => {
+  if (e.target.checked && state.listening) startAutoLoop();
+  else stopAutoLoop();
+});
+
+/* Feature-detect on load */
+if (!SpeechRecognition) setStatus('No speech support', 'bg-warn');
+</script>
+</body>
+</html>
