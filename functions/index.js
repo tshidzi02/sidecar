@@ -16,6 +16,8 @@ const { getFirestore, FieldValue } = require('firebase-admin/firestore');
 const ANTHROPIC_API_KEY = defineSecret('ANTHROPIC_API_KEY');
 const OPENAI_API_KEY = defineSecret('OPENAI_API_KEY');
 const SIDECAR_ACCESS_CODE = defineSecret('SIDECAR_ACCESS_CODE');
+// One recruiter code shared by every portfolio demo (set by install-recruiter-demos.ps1)
+const RECRUITER_DEMO_CODE = defineSecret('RECRUITER_DEMO_CODE');
 
 // at most 2 copies running at once, which keeps the cost predictable
 setGlobalOptions({ region: 'us-central1', maxInstances: 2 });
@@ -104,7 +106,7 @@ function rateLimited(ip) {
 }
 
 exports.sidecarApi = onRequest(
-  { secrets: [ANTHROPIC_API_KEY, OPENAI_API_KEY, SIDECAR_ACCESS_CODE], timeoutSeconds: 90, memory: '256MiB' },
+  { secrets: [ANTHROPIC_API_KEY, OPENAI_API_KEY, SIDECAR_ACCESS_CODE, RECRUITER_DEMO_CODE], timeoutSeconds: 90, memory: '256MiB' },
   async (req, res) => {
     const path = req.path.replace(/\/+$/, '');
 
@@ -121,7 +123,8 @@ exports.sidecarApi = onRequest(
     if (!provider) return res.status(404).json({ error: 'Unknown route' });
 
     const { system = '', message = '', code = '' } = req.body || {};
-    if (!sameCode(code || req.get('x-access-code'), SIDECAR_ACCESS_CODE.value())) {
+    const given = code || req.get('x-access-code');
+    if (!sameCode(given, SIDECAR_ACCESS_CODE.value()) && !sameCode(given, RECRUITER_DEMO_CODE.value())) {
       return res.status(401).json({ error: 'A valid access code is needed for live AI answers.' });
     }
     if (rateLimited(req.ip || 'unknown')) {
@@ -193,6 +196,84 @@ exports.sidecarApi = onRequest(
     } catch (err) {
       console.error('[sidecar] upstream error', err);
       res.status(502).json({ error: 'Could not reach the AI provider.' });
+    }
+  }
+);
+
+// ============================================================================
+// CodeTeach recruiter demo: CodeTeach normally needs the visitor's own
+// Anthropic key. With the recruiter code, it sends requests here instead and
+// they run on your key - cheapest model, answers reused, hard monthly cap.
+// ============================================================================
+const CT_ORIGINS = ['https://codeteach-mutshidzi.web.app', 'https://codeteach-mutshidzi.firebaseapp.com'];
+const CT_CAP_USD = Number(process.env.CODETEACH_MONTHLY_CAP_USD || 0.5);
+const CT_MODEL = process.env.CODETEACH_MODEL || 'claude-haiku-5-5';
+
+exports.codeteachDemo = onRequest(
+  { secrets: [ANTHROPIC_API_KEY, RECRUITER_DEMO_CODE], timeoutSeconds: 120, memory: '256MiB', invoker: 'public' },
+  async (req, res) => {
+    const origin = req.get('origin') || '';
+    if (CT_ORIGINS.includes(origin) || /^http:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/.test(origin)) {
+      res.set('Access-Control-Allow-Origin', origin);
+      res.set('Vary', 'Origin');
+    }
+    res.set('Access-Control-Allow-Methods', 'POST, GET, OPTIONS');
+    res.set('Access-Control-Allow-Headers', 'content-type');
+    if (req.method === 'OPTIONS') return res.status(204).send('');
+    if (req.method === 'GET') {
+      const snap = await firestore().collection('codeteach_budget').doc(monthKey()).get().catch(() => null);
+      return res.json({ month: monthKey(), spent_usd: snap && snap.exists ? snap.data().spent_usd || 0 : 0, cap_usd: CT_CAP_USD, model: CT_MODEL });
+    }
+    if (req.method !== 'POST') return res.status(405).json({ error: { message: 'Use POST' } });
+
+    const { code = '', request = {} } = req.body || {};
+    if (!sameCode(code, RECRUITER_DEMO_CODE.value())) {
+      return res.status(401).json({ error: { message: 'This demo link has expired. Paste your own Anthropic key instead.' } });
+    }
+    if (rateLimited('ct:' + (req.ip || 'unknown'))) {
+      return res.status(429).json({ error: { message: 'Too many requests. Wait a few minutes and try again.' } });
+    }
+    const messages = Array.isArray(request.messages) ? request.messages : [];
+    const size = JSON.stringify(messages).length;
+    if (!messages.length || size > 60000) {
+      return res.status(413).json({ error: { message: 'That code is too long for the demo. Try a shorter file.' } });
+    }
+    const body = { model: CT_MODEL, max_tokens: Math.min(Number(request.max_tokens) || 2000, 5000), messages };
+
+    const key = crypto.createHash('sha256').update(JSON.stringify(body)).digest('hex');
+    try {
+      const snap = await firestore().collection('codeteach_cache').doc(key).get();
+      if (snap.exists) return res.status(200).set('content-type', 'application/json').send(snap.data().body);
+    } catch (e) { console.warn('[codeteach] cache read skipped:', e.message); }
+
+    try {
+      const snap = await firestore().collection('codeteach_budget').doc(monthKey()).get();
+      if (snap.exists && Number(snap.data().spent_usd || 0) >= CT_CAP_USD) {
+        return res.status(429).json({ error: { message: "This month's demo budget is used up. Paste your own Anthropic key to keep going." } });
+      }
+    } catch (e) { console.warn('[codeteach] budget read skipped:', e.message); }
+
+    try {
+      const upstream = await fetch('https://api.anthropic.com/v1/messages', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json', 'x-api-key': ANTHROPIC_API_KEY.value(), 'anthropic-version': '2023-06-01' },
+        body: JSON.stringify(body),
+      });
+      const text = await upstream.text();
+      if (upstream.ok) {
+        let json = null;
+        try { json = JSON.parse(text); } catch { /* not JSON */ }
+        const usd = costOf('anthropic', json);
+        try {
+          await firestore().collection('codeteach_budget').doc(monthKey())
+            .set({ spent_usd: FieldValue.increment(usd), requests: FieldValue.increment(1) }, { merge: true });
+          await firestore().collection('codeteach_cache').doc(key).set({ body: text, at: Date.now() });
+        } catch (e) { console.warn('[codeteach] save skipped:', e.message); }
+      }
+      res.status(upstream.status).set('content-type', 'application/json').send(text);
+    } catch (err) {
+      console.error('[codeteach] upstream error', err);
+      res.status(502).json({ error: { message: 'Could not reach the AI provider.' } });
     }
   }
 );

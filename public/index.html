@@ -675,6 +675,7 @@ const CODE_KEY = 'sidecar-access-code';
   const url = new URL(location.href);
   const fromUrl = url.searchParams.get('code');
   if (fromUrl) {
+    window.__sidecarDemo = true; // opened from the recruiter demo link
     try { sessionStorage.setItem(CODE_KEY, fromUrl); } catch (e) {}
     url.searchParams.delete('code');
     history.replaceState(null, '', url.pathname + url.search + url.hash);
@@ -688,6 +689,38 @@ const CODE_KEY = 'sidecar-access-code';
   const toggle = () => $('access-code').classList.toggle('hidden', IS_LOCAL || $('provider').value === 'simulate');
   $('provider').addEventListener('change', toggle);
   toggle();
+})();
+
+// Recruiter demo: opened with ?code=... -> live AI on, a sample CV, job spec and question loaded,
+// so the visitor can press Generate straight away (no uploads, no sign-in).
+(function recruiterDemo() {
+  if (!window.__sidecarDemo) return;
+  const SAMPLE_CV = `Thandi Mokoena - Junior Full-Stack Developer (sample candidate for this demo)
+Johannesburg, South Africa
+Skills: JavaScript, TypeScript, React, Node.js, Express, Python, Flask, PostgreSQL, Firebase, Git, REST APIs.
+Experience:
+- Junior Developer, Kasi Tech Solutions (2025-present): built a React dashboard for a delivery company's 40 drivers; added an Express API with JWT sign-in; reduced page load time by caching API responses.
+- Intern, Ubuntu Digital (2024): wrote Python scripts to clean customer data; fixed bugs in a Flask booking app; wrote unit tests with pytest.
+Projects: Study planner PWA (React, service workers, offline); Budget tracker (Node, PostgreSQL, Chart.js).
+Education: BSc Computer Science (in progress), University of South Africa.`;
+  const SAMPLE_JD = `Junior Software Developer - FinTech start-up, Johannesburg (hybrid)
+You will build features in our React + Node.js web app, write clean, tested code, work with a PostgreSQL database and join code reviews.
+Must have: JavaScript/TypeScript, React, REST APIs, Git. Nice to have: Python, cloud hosting (Firebase or GCP), testing.`;
+  state.knowledge = SAMPLE_CV;
+  const ks = $('knowledge-status');
+  ks.textContent = 'Sample CV loaded (Thandi Mokoena - demo candidate)';
+  ks.classList.remove('hidden');
+  state.requirements = SAMPLE_JD;
+  $('requirements-text').value = SAMPLE_JD;
+  autoGrow($('requirements-text'));
+  appendFinal('Interviewer: Tell me about a time you improved the performance of something you built.');
+  $('provider').value = 'anthropic';
+  $('provider').dispatchEvent(new Event('change'));
+  const banner = document.createElement('div');
+  banner.className = 'px-4 py-2 text-xs bg-accent text-ink font-medium shrink-0';
+  banner.innerHTML = 'Recruiter demo: live AI is unlocked and a sample CV, job spec and interview question are loaded. ' +
+    'Press <b>Generate</b> for a suggested answer, or press <b>Start</b> and ask your own question out loud.';
+  document.querySelector('header').after(banner);
 })();
 
 async function callLLM(provider, userMessage) {
